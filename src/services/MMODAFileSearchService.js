@@ -1,45 +1,50 @@
 const BASE_URL = 'https://www.astro.unige.ch/mmoda';
-const DISPATCHER_ENDPOINT = "/dispatch-data";
-
-const RESOLVE_ENDPOINT = "/get_astro_entity_info_by_source_name"
-
-import resolve_data from "@/data/resolve_data.json"
+const SESAME_BASE_URL = 'https://cds.unistra.fr/cgi-bin/nph-sesame';
 
 export default {
 
     async resolveObject(object_name, formId) {
-        const payload = `src_name=${object_name}&form_build_id=${formId}&form_id=mmoda_name_resolve&_triggering_element_name=resolve_name&_triggering_element_value=Resolve&ajax_html_ids%5B%5D=skip-link&ajax_html_ids%5B%5D=navbar`;
-
-        const formData = new FormData();
-        payload.split("&").forEach(pair => {
-            const [key, value] = pair.split("=");
-            formData.append(decodeURIComponent(key), decodeURIComponent(value || ""));
-        });
-
-        return resolve_data;
-
-        /*
         try {
-            const response = await fetch("https://www.astro.unige.ch/mmoda/system/ajax", {
-                method: "POST",
-                body: formData,
-            });
+            // -oxp: XML output, positions in decimal degrees
+            // SNV : resolution order Simbad > NED > VizieR (matches the old Drupal resolver)
+            const url = `${SESAME_BASE_URL}/-oxp/SNV?${encodeURIComponent(object_name)}`;
 
-            console.log(response);
+            const response = await fetch(url); 
 
             if (!response.ok) {
-                throw new Error(`${response.status}`);
+                throw new Error(`Sesame HTTP ${response.status}`);
             }
 
-            console.log(response.type);
+            const xmlText = await response.text();
+            const xmlDoc = new DOMParser().parseFromString(xmlText, "application/xml");
 
-            const data = await response.json();
-            console.log("Response:", data);
-            return data;
+            if (xmlDoc.querySelector("parsererror")) {
+                throw new Error("Invalid XML response received from Sesame");
+            }
+
+            const resolver = xmlDoc.querySelector("Resolver");
+            if (!resolver) {
+                throw new Error(`Object "${object_name}" could not be resolved`);
+            }
+
+            const getText = (tag) => resolver.querySelector(tag)?.textContent ?? null;
+
+            const oname = getText("oname");
+            const jradeg = getText("jradeg");
+            const jdedeg = getText("jdedeg");
+
+            return {
+                title: (oname || object_name).trim(),
+                alternative_names_long_str: null,
+                nid: null,
+                source_ra: jradeg !== null ? parseFloat(jradeg) : null,
+                source_dec: jdedeg !== null ? parseFloat(jdedeg) : null,
+                url: null,
+                url_preview: null,
+            };
         } catch (error) {
-            console.error("Error:", error);
+            console.error("Error resolving object:", error);
             throw error;
         }
-        */
     }
 }
